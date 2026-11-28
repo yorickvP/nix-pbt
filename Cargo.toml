@@ -3,6 +3,7 @@ name = "nix-pbt"
 version = "0.1.0"
 edition = "2024"
 description = "Property-based and differential tests for Nix builtins, using Hegel"
+license = "MIT"
 
 [dependencies]
 hegeltest = { version = "0.47", features = ["static-engine"] }
