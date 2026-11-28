@@ -5,7 +5,7 @@ edition = "2024"
 description = "Property-based and differential tests for Nix builtins, using Hegel"
 
 [dependencies]
-hegeltest = { version = "0.47", features = ["static-engine"] }
+hegeltest = { version = "0.54", features = ["static-engine"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"
 md-5 = "0.10"

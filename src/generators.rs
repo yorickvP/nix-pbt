@@ -2,13 +2,6 @@
 
 use crate::value::NixValue;
 use hegel::generators::{self as gs, Generator, PrintableGenerator};
-use hegel::{PrettyPrintable, PrettyPrinter};
-
-impl PrettyPrintable for NixValue {
-    fn pretty_print(&self, printer: &mut PrettyPrinter) {
-        printer.text(&self.to_nix());
-    }
-}
 
 /// Characters that are "interesting" to Nix: separators used by
 /// `splitVersion`, escape-relevant characters, and a multi-byte character.
