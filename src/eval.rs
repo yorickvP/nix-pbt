@@ -162,6 +162,7 @@ impl Evaluator {
     fn command(&self) -> Command {
         let mut cmd = Command::new(&self.argv[0]);
         cmd.args(&self.argv[1..])
+            .current_dir(crate::root())
             .env("NO_COLOR", "1")
             .env("TERM", "dumb")
             .stdin(Stdio::piped())
