@@ -1010,7 +1010,7 @@ fn store_errors_dont_poison_the_session() {
     }
     // Lix main: after copying a missing path fails, the next copy segfaults.
     if !is_skipped("failed-copy-crash") {
-        let file = format!("{}/servers/nix-capi/server.c", env!("CARGO_MANIFEST_DIR"));
+        let file = format!("{}/servers/nix-capi/server.c", nix_pbt::root().display());
         sequences.push((
             "failed-copy-crash",
             vec![

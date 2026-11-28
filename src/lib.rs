@@ -165,6 +165,13 @@ pub fn is_skipped(tag: &str) -> bool {
     skip.split(',').any(|t| t.trim() == tag)
 }
 
+/// The checkout: the paths in test expressions (`./servers`) are relative to
+/// it. `NIX_PBT_ROOT` names it for test binaries run outside of `cargo test`.
+pub fn root() -> std::path::PathBuf {
+    std::env::var_os("NIX_PBT_ROOT")
+        .map_or_else(|| env!("CARGO_MANIFEST_DIR").into(), Into::into)
+}
+
 /// Where tests create files (generated flakes, file trees): `NIX_PBT_TMPDIR`,
 /// or the system temporary directory. nix-shell deletes its `TMPDIR` on
 /// exit, so set this to keep the trees of failing tests around.
