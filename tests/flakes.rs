@@ -95,7 +95,6 @@ impl fmt::Debug for Graph {
     }
 }
 
-hegel::pretty_print_as_debug!(Graph);
 
 /// A directory with one subdirectory per flake, each containing `flake.nix`
 /// and a `data` file. The flake directories are made read-only: fix writes

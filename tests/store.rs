@@ -71,7 +71,6 @@ enum Attr {
     List(Vec<Attr>),
 }
 
-hegel::pretty_print_as_debug!(Attr);
 
 impl Attr {
     fn to_nix(&self) -> String {
@@ -131,7 +130,6 @@ struct DrvSpec {
     env: BTreeMap<String, Attr>,
 }
 
-hegel::pretty_print_as_debug!(DrvSpec);
 
 #[hegel::composite]
 fn drv_specs(tc: &TestCase) -> DrvSpec {
@@ -675,7 +673,6 @@ struct Ctx {
     json: Json,
 }
 
-hegel::pretty_print_as_debug!(Ctx);
 
 #[hegel::composite]
 fn contexts(tc: &TestCase) -> Ctx {
