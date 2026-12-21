@@ -132,19 +132,68 @@ pub fn commands(var: &str) -> Vec<NamedCommand> {
 }
 
 impl NamedCommand {
-    /// Run in `dir`; returns whether it succeeded, and its stderr.
+    /// Run in `dir`. Fail the property if the command cannot finish normally.
     pub fn run_in(&self, dir: &std::path::Path) -> (bool, String) {
-        let out = std::process::Command::new(&self.argv[0])
+        self.try_run_in(dir)
+            .unwrap_or_else(|e| panic!("{}: {e}", self.name))
+    }
+
+    /// A normal exit returns the success flag and stderr. Callers that
+    /// change fixture permissions can restore them before reporting errors.
+    pub fn try_run_in(&self, dir: &std::path::Path) -> std::io::Result<(bool, String)> {
+        self.run_with_timeout(dir, eval::timeout())
+    }
+
+    fn run_with_timeout(
+        &self,
+        dir: &std::path::Path,
+        limit: std::time::Duration,
+    ) -> std::io::Result<(bool, String)> {
+        use std::io::{Error, ErrorKind, Read};
+        use std::process::{Command, Stdio};
+        use wait_timeout::ChildExt;
+
+        let mut child = Command::new(&self.argv[0])
             .args(&self.argv[1..])
             .current_dir(dir)
             .env("NO_COLOR", "1")
-            .stdin(std::process::Stdio::null())
-            .output()
-            .unwrap_or_else(|e| panic!("could not run {}: {e}", self.argv[0]));
-        (
-            out.status.success(),
-            String::from_utf8_lossy(&out.stderr).into_owned(),
-        )
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()?;
+
+        // Drain diagnostics while the locker runs. A descendant can
+        // inherit stderr, so waiting for EOF also needs a deadline.
+        let start = std::time::Instant::now();
+        let mut stderr = child.stderr.take().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let result = stderr.read_to_end(&mut buf).map(|_| buf);
+            let _ = tx.send(result);
+        });
+        let timed_out = || Error::new(ErrorKind::TimedOut, format!("timed out after {limit:?}"));
+        let status = match child.wait_timeout(limit.saturating_sub(start.elapsed())) {
+            Ok(Some(status)) => status,
+            other => {
+                let _ = child.kill();
+                child.wait()?;
+                return Err(other.err().unwrap_or_else(timed_out));
+            }
+        };
+        let bytes = rx
+            .recv_timeout(limit.saturating_sub(start.elapsed()))
+            .map_err(|err| match err {
+                std::sync::mpsc::RecvTimeoutError::Timeout => timed_out(),
+                std::sync::mpsc::RecvTimeoutError::Disconnected => {
+                    Error::other("lost stderr reader")
+                }
+            })??;
+        let stderr = String::from_utf8_lossy(&bytes).into_owned();
+        if status.code().is_none() {
+            return Err(Error::other(format!("{status}\n{stderr}")));
+        }
+        Ok((status.success(), stderr))
     }
 }
 
@@ -226,5 +275,40 @@ fn describe_expect(e: &Expect) -> String {
         Expect::Value(v) => v.to_string(),
         Expect::Error => "<evaluation error>".into(),
         Expect::Unspecified => "<unspecified, differential only>".into(),
+    }
+}
+
+#[cfg(all(test, unix))]
+mod locker_tests {
+    use super::NamedCommand;
+    use std::path::Path;
+    use std::time::Duration;
+
+    fn shell(script: &str) -> NamedCommand {
+        NamedCommand {
+            name: "locker".into(),
+            argv: vec!["sh".into(), "-c".into(), script.into()],
+        }
+    }
+
+    #[test]
+    fn distinguish_a_rejected_graph_from_a_signal() {
+        let dir = Path::new(".");
+        let run = |script| shell(script).run_with_timeout(dir, Duration::from_secs(10));
+        assert!(run("exit 0").unwrap().0);
+        assert_eq!(
+            run("printf invalid >&2; exit 1").unwrap(),
+            (false, "invalid".into())
+        );
+        let err = run("printf aborted >&2; kill -TERM $$").unwrap_err();
+        assert!(err.to_string().contains("aborted"));
+    }
+
+    #[test]
+    fn a_stuck_locker_fails_the_run() {
+        let err = shell("while :; do :; done")
+            .run_with_timeout(Path::new("."), Duration::ZERO)
+            .unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
     }
 }

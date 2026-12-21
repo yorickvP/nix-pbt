@@ -202,7 +202,7 @@ fn max_sessions() -> usize {
     })
 }
 
-fn timeout() -> Duration {
+pub(crate) fn timeout() -> Duration {
     let secs = std::env::var("NIX_PBT_TIMEOUT")
         .ok()
         .and_then(|s| s.parse().ok())
