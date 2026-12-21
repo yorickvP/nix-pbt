@@ -498,8 +498,9 @@ fn lock_files_are_interchangeable(tc: TestCase) {
     for locker in &lockers {
         set_dir_readonly(&root, false);
         let _ = std::fs::remove_file(&lock_file);
-        let (ok, stderr) = locker.run_in(&root);
+        let result = locker.try_run_in(&root);
         set_dir_readonly(&root, true);
+        let (ok, stderr) = result.unwrap_or_else(|e| panic!("{}: {e}", locker.name));
         // Locking checks the graph; an infinite recursion only shows up
         // when evaluating it.
         match (&locked, ok) {

@@ -73,7 +73,7 @@ server needed, ~100× slower).
 | `NIX_PBT_EVALUATORS` | `;`-separated `name=[mode:]command…` entries, see below. The first is the reference. |
 | `NIX_PBT_FLAKE_LOCK` | `;`-separated `name=command…` entries that lock the flake in the current directory (for `flakes::lock_files_are_interchangeable`). |
 | `NIX_PBT_SKIP` | Comma-separated known-divergence tags to skip, see below. |
-| `NIX_PBT_TIMEOUT` | Per-evaluation timeout in seconds (default 10). |
+| `NIX_PBT_TIMEOUT` | Timeout in seconds for each evaluation or flake lock command (default 10). |
 | `NIX_PBT_MAX_SESSIONS` | At most this many sessions per evaluator (default: one per test thread). |
 | `NIX_PBT_LOG` | Append every evaluation and each evaluator's outcome to this file, as JSON lines. Useful when Hegel reports a flaky test. |
 | `NIX_PBT_TMPDIR` | Where generated flakes and file trees go (default `$TMPDIR`; nix-shell deletes that on exit, so set this to keep the trees of failing tests). |
