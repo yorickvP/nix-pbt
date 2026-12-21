@@ -115,7 +115,9 @@ server needed, ~100× slower).
 
 Sessions are pooled (one per concurrently running test, at most
 `NIX_PBT_MAX_SESSIONS`), restarted after a crash or timeout, and recycled
-every 5000 evaluations. A REPL that exits after printing an ordinary
+every 5000 evaluations. If a server exits before sending a complete
+reply, the run reports a crash even if stderr contains an error message.
+A REPL that exits after printing an ordinary
 `error:` counts as that error, not as a crash (Lix's REPL exits on stack
 overflows). Lix ≥ 2.96 prints its prompt with `TERM=dumb` and applies
 backspaces in piped input; the REPL driver strips prompts and sends `\b`
