@@ -7,6 +7,9 @@
 //! 2. all evaluators agree with the first one (the *reference*), and
 //! 3. the result matches the Rust model of the builtin, when there is one.
 //!
+//! With `NIX_PBT_MODEL_REPORT`, an agreed value or evaluation error that
+//! contradicts the model is recorded separately. See [`check`].
+//!
 //! Evaluation errors are compared only by *whether* an error happened, never
 //! by message, since messages differ legitimately between implementations.
 
@@ -52,8 +55,12 @@ impl<T: Into<Json>, E> From<Result<T, E>> for Expect {
 
 /// Evaluate `expr` on every evaluator and check the three properties above.
 ///
+/// Set `NIX_PBT_MODEL_REPORT` to a JSON lines file to keep checking
+/// agreement against a reference that differs from the model. This
+/// requires at least two evaluators and also applies to [`check_true`].
+///
 /// Panics (failing the Hegel test case) with a report listing each
-/// evaluator's outcome if anything is off. Otherwise returns the reference
+/// evaluator's outcome on failure. Otherwise returns the reference
 /// evaluator's outcome, for properties that build on it.
 pub fn check(expr: &str, expect: impl Into<Expect>) -> Outcome {
     check_with(expr, expect.into(), eval::eval_all)
@@ -71,8 +78,29 @@ pub fn check_one_at_a_time(expr: &str, expect: impl Into<Expect>) -> Outcome {
 
 fn check_with(expr: &str, expect: Expect, eval: fn(&[Evaluator], &str) -> Vec<Outcome>) -> Outcome {
     let evs = evaluators();
+    let report = model_report(evs.len());
     let outcomes = eval(evs, expr);
     log(evs, expr, &outcomes);
+
+    if let Some(report) = report
+        && model_only_mismatch(&expect, &outcomes)
+    {
+        use std::io::Write;
+        let entry = serde_json::json!({
+            "expr": expr,
+            "reference": evs[0].name,
+            "outcome": outcomes[0].describe(),
+            "model": describe_expect(&expect),
+        });
+        let mut line = entry.to_string();
+        line.push('\n');
+        report
+            .lock()
+            .unwrap()
+            .write_all(line.as_bytes())
+            .unwrap_or_else(|e| panic!("NIX_PBT_MODEL_REPORT: {e}"));
+        return outcomes.into_iter().next().unwrap();
+    }
 
     let mut problems = Vec::new();
     let reference = &outcomes[0];
@@ -82,13 +110,7 @@ fn check_with(expr: &str, expect: Expect, eval: fn(&[Evaluator], &str) -> Vec<Ou
         } else if !out.agrees_with(reference) {
             problems.push(format!("{} disagrees with {}", ev.name, evs[0].name));
         }
-        let model_ok = match (&expect, out) {
-            (Expect::Unspecified, _) => true,
-            (Expect::Error, Outcome::Error(_)) => true,
-            (Expect::Value(want), Outcome::Value(got)) => want == got,
-            _ => false,
-        };
-        if !model_ok {
+        if !matches_model(&expect, out) {
             problems.push(format!("{} disagrees with the model", ev.name));
         }
     }
@@ -104,6 +126,70 @@ fn check_with(expr: &str, expect: Expect, eval: fn(&[Evaluator], &str) -> Vec<Ou
         panic!("{report}");
     }
     outcomes.into_iter().next().unwrap()
+}
+
+fn matches_model(expect: &Expect, out: &Outcome) -> bool {
+    match (expect, out) {
+        (Expect::Unspecified, _) => true,
+        (Expect::Error, Outcome::Error(_)) => true,
+        (Expect::Value(want), Outcome::Value(got)) => want == got,
+        _ => false,
+    }
+}
+
+fn model_only_mismatch(expect: &Expect, outcomes: &[Outcome]) -> bool {
+    let [reference, subjects @ ..] = outcomes else {
+        return false;
+    };
+    !subjects.is_empty()
+        && matches!(reference, Outcome::Error(_) | Outcome::Value(_))
+        && !matches_model(expect, reference)
+        && subjects.iter().all(|out| out.agrees_with(reference))
+}
+
+#[test]
+fn report_only_unanimous_model_mismatches() {
+    use Outcome::{Crash, Error, Unparseable, Value};
+    let value = || Value(1.into());
+    let error = || Error("rejected".into());
+    let report = |outcomes: &[Outcome]| model_only_mismatch(&Expect::Error, outcomes);
+    assert!(report(&[value(), value()]));
+    assert!(model_only_mismatch(
+        &Expect::value(1),
+        &[error(), Error("another diagnostic".into())]
+    ));
+    assert!(!report(&[value()]));
+    assert!(!report(&[error(), error()]));
+    assert!(!report(&[value(), Value(2.into())]));
+    assert!(!report(&[value(), value(), error()]));
+    assert!(!report(&[value(), Crash("timeout".into())]));
+    assert!(!report(&[Crash("signal".into()), error()]));
+    let invalid = || Unparseable("bad JSON".into());
+    assert!(!report(&[invalid(), invalid()]));
+    assert!(!model_only_mismatch(
+        &Expect::Unspecified,
+        &[value(), value()]
+    ));
+}
+
+fn model_report(count: usize) -> Option<&'static std::sync::Mutex<std::fs::File>> {
+    use std::sync::{Mutex, OnceLock};
+    static REPORT: OnceLock<Option<Mutex<std::fs::File>>> = OnceLock::new();
+    REPORT
+        .get_or_init(|| {
+            let path = std::env::var_os("NIX_PBT_MODEL_REPORT")?;
+            assert!(
+                count >= 2,
+                "NIX_PBT_MODEL_REPORT requires at least two evaluators"
+            );
+            let file = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+                .unwrap_or_else(|e| panic!("NIX_PBT_MODEL_REPORT: {e}"));
+            Some(Mutex::new(file))
+        })
+        .as_ref()
 }
 
 /// A named command from a `name=command args...;...` list in the
