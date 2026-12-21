@@ -23,6 +23,19 @@ The model can be `Expect::Value(json)`, `Expect::Error`, or
 `Outcome`, so a property can build on it (e.g. check that a canonical form
 is a fixed point).
 
+When testing against another Nix release, the reference and every
+subject can agree on an answer that differs from the model. Set
+`NIX_PBT_MODEL_REPORT=drift.jsonl` with at least two evaluators to record
+those cases separately. Each line contains the expression, reference
+name, outcome and model expectation. The file is appended to, so use a
+fresh path for each run. A write failure fails the test.
+
+This applies to expectations passed through `check`, `check_one_at_a_time`
+and `check_true`, including laws expressed as Boolean results. Review
+the report for shared bugs. Reported inputs are not shrunk. Crashes,
+timeouts, evaluator disagreements and assertions outside these helpers
+still fail as usual.
+
 Hegel shrinks failing inputs, so a report looks like this:
 
 ```
@@ -78,6 +91,7 @@ server needed, ~100× slower).
 | `NIX_PBT_LOG` | Append every evaluation and each evaluator's outcome to this file, as JSON lines. Useful when Hegel reports a flaky test. |
 | `NIX_PBT_TMPDIR` | Where generated flakes and file trees go (default `$TMPDIR`; nix-shell deletes that on exit, so set this to keep the trees of failing tests). |
 | `HEGEL_TEST_CASES`, `HEGEL_SEED`, `HEGEL_STATISTICS`, … | Hegel settings, see the [hegel docs](https://docs.rs/hegeltest). |
+| `NIX_PBT_MODEL_REPORT` | Append unanimous model mismatches to this JSON lines file. By default they fail the test. |
 
 ### Evaluator modes
 
