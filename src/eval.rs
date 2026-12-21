@@ -118,7 +118,7 @@ impl Evaluator {
             return exec_once(self, expr);
         }
         let mut session = self.checkout();
-        let out = session.eval(self.mode, expr);
+        let out = session.eval(expr);
         if poisons_session(&out) {
             session.healthy = false;
         }
@@ -139,7 +139,7 @@ impl Evaluator {
             return exprs.iter().map(|e| exec_once(self, e)).collect();
         }
         let mut session = Session::spawn(self);
-        exprs.iter().map(|e| session.eval(self.mode, e)).collect()
+        exprs.iter().map(|e| session.eval(e)).collect()
     }
 
     /// An idle session, a new one, or (at `NIX_PBT_MAX_SESSIONS`) the next
@@ -467,6 +467,7 @@ impl Pipe {
 }
 
 struct Session {
+    mode: Mode,
     evaluator: String,
     child: Child,
     stdin: ChildStdin,
@@ -497,6 +498,7 @@ impl Session {
         let stdout = Pipe::new(child.stdout.take().unwrap());
         let stderr = Pipe::new(child.stderr.take().unwrap());
         Session {
+            mode: ev.mode,
             evaluator: ev.name.clone(),
             child,
             stdin,
@@ -507,8 +509,8 @@ impl Session {
         }
     }
 
-    fn eval(&mut self, mode: Mode, expr: &str) -> Outcome {
-        match mode {
+    fn eval(&mut self, expr: &str) -> Outcome {
+        match self.mode {
             Mode::Repl => self.eval_repl(expr),
             Mode::Server => self.eval_server(expr),
             Mode::Exec => unreachable!(),
@@ -540,7 +542,10 @@ impl Session {
                 // Some REPLs exit on certain evaluation errors (Lix does on
                 // stack overflows). That's the REPL's problem, not an
                 // evaluation difference: count it as the error it printed.
-                if !looks_like_crash(&stderr) && strip_ansi(&stderr).contains("error:") {
+                if self.mode == Mode::Repl
+                    && !looks_like_crash(&stderr)
+                    && strip_ansi(&stderr).contains("error:")
+                {
                     Outcome::Error(msg)
                 } else {
                     Outcome::Crash(msg)
@@ -747,6 +752,23 @@ mod tests {
         assert_eq!(strip_prompts("nix-repl> nix-repl> \"1\""), "\"1\"");
         assert_eq!(strip_prompts("nix-repl>"), "");
         assert_eq!(strip_prompts("\"nix-repl> \""), "\"nix-repl> \"");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_repls_can_report_an_error_by_exiting() {
+        let run = |mode, script| {
+            Evaluator::parse(&format!("stub={mode}:sh -c 'read line; {script}'")).eval("1")
+        };
+        let exit = "echo error: rejected >&2; exit 1";
+        assert!(matches!(run("repl", exit), Outcome::Error(_)));
+        assert!(matches!(run("server", exit), Outcome::Crash(_)));
+        let killed = "echo error: rejected >&2; kill -TERM $$";
+        assert!(matches!(run("server", killed), Outcome::Crash(_)));
+        let short = r#"printf "error 4\nbad"; echo error: rejected >&2"#;
+        assert!(matches!(run("server", short), Outcome::Crash(_)));
+        let complete = r#"printf "error 3\nbad""#;
+        assert!(matches!(run("server", complete), Outcome::Error(e) if e == "bad"));
     }
 
     #[test]
